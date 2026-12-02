@@ -16,7 +16,6 @@ Greeting Card Maker is a PowerShell/WPF tool for making an A5 folded card (print
 - **Five pages**: Front, Inside left, Inside right, Back and Envelope, each shown as it will print.
 - **Your picture**: add a photo, drag it into place, size it, give it a white frame or let it fill the page. It's kept inside the card file.
 - **Words**: click them on the card to change the words, font (handwriting-style fonts first), size, colour, bold, italic and alignment; drag them to move them; add more.
-- **Write it for me...**: words written for you, in a warm, funny, loving or short tone, with "Dear ..." and your name added. Without an AI key they come from 64 built-in verses (with matching colours); with your own Claude API key, Claude writes words made for the person from a line about them, and picks colours and a pattern to suit. Nothing changes on the card until you press **Use these**.
 - **Colours and patterns**: background shading, and balloons, stars, snowflakes, hearts or confetti across the page or just in a corner.
 - **Printing**: Print outside (back and front), Print inside (on the other side of the same sheet; a tick box turns it round for printers that need it) and Print envelope. Microsoft Print to PDF makes a PDF instead.
 - **Save picture...** saves the front as a picture for email or messages; **Save** and **Open...** keep cards (`.card` files) to come back to.
@@ -64,9 +63,7 @@ Double-click **Build.cmd** in the repo folder. It reads `build.json`, checks eve
 
 **Where settings live:** everything Greeting Card Maker stores is in `%APPDATA%\Greeting Card Maker\`. It stays on your PC and is never inside the repo or the `Builds\` folder, so rebuilding or updating can't touch it.
 
-- `settings.json`: the window's size and place, Turn the inside round, the look, and for Write it for me the last tone, who cards are from, and your Claude API key if you add one. The key is locked to your Windows account (Windows DPAPI), so the file can't be read for it on another PC or account; it is never put in a card.
-
-**Claude API key (optional):** press **Write it for me...**, then **AI key...** and **Get key**, which opens Anthropic's console. Create a key there (it needs a little credit; a card costs well under a penny) and paste it in. Without a key, Write it for me uses the built-in verses. `AiModel` in `settings.json` chooses the Claude model (empty means `claude-sonnet-5-5`).
+- `settings.json`: the window's size and place, Turn the inside round, and the look.
 - `Greeting Card Maker.log`: what was saved and printed, and anything that went wrong.
 
 Cards are saved in `Documents\Greeting Cards` unless you choose somewhere else.
