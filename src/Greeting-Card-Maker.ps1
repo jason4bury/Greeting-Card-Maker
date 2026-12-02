@@ -104,6 +104,10 @@ function Get-AppSetting {
         Folders = @()            # not used
         TurnInside = 'False'     # print the inside turned round (for printers that need it)
         Window = ''              # where the window was last: left,top,width,height,maximised
+        AiKey = ''               # Claude API key for Write it for me, locked to this Windows account (DPAPI)
+        AiModel = ''             # Claude model to ask; empty = claude-sonnet-5-5
+        WriteFrom = ''           # Write it for me: who cards are from
+        WriteTone = ''           # Write it for me: the last tone picked
     }
     if (Test-Path -LiteralPath $script:SettingsPath) {
         try {
@@ -120,7 +124,8 @@ function Get-AppSetting {
 
 function Save-AppSetting {
     # Folders is always written as a list (one folder must not turn into a plain string).
-    $o = [pscustomobject]@{ Look = $script:Settings.Look; Folders = [object[]]@($script:Settings.Folders | Where-Object { $_ }); Window = $script:Settings.Window; TurnInside = $script:Settings.TurnInside }
+    $o = [pscustomobject]@{ Look = $script:Settings.Look; Folders = [object[]]@($script:Settings.Folders | Where-Object { $_ }); Window = $script:Settings.Window; TurnInside = $script:Settings.TurnInside
+                         AiKey = $script:Settings.AiKey; AiModel = $script:Settings.AiModel; WriteFrom = $script:Settings.WriteFrom; WriteTone = $script:Settings.WriteTone }
     try { ConvertTo-Json -InputObject $o -Depth 4 | Set-Content -LiteralPath $script:SettingsPath -Encoding UTF8 }
     catch { Write-AppLog "settings.json couldn't be saved: $($_.Exception.Message)" }
 }
@@ -564,6 +569,10 @@ The tabs above the card are its pages: Front, Inside left, Inside right, Back an
 COLOURS AND PATTERNS
 Pattern scatters balloons, stars, snowflakes, hearts or confetti across the page. For colours, choose what to colour (the top or bottom of the background, the pattern, or the words you've picked) and click a colour; More colours... has every colour.
 
+WRITE IT FOR ME
+Write it for me... writes the words for you. Pick the occasion and the tone (warm, funny, loving, or short and simple), and put who it's for and who it's from if you like ("Dear ..." at the top and your name under the sign-off). Press Write it, and Write another until you like one. You can change the words in the boxes, and choose whether to use the colours and pattern that come with them. Nothing changes on your card until you press Use these.
+Without an AI key the words come from the built-in verses. With your own Claude API key (AI key..., then Get key), Claude writes words made for the person: tell it about them in About them, for example "my brother, 50 this year, loves fishing". A card costs well under a penny. The key stays on this PC, locked to your Windows account, and is never put in a card.
+
 YOUR PICTURE
 Add picture... puts a photo on the page. Drag it to move it; Picture size makes it bigger or smaller; Fill the page covers the whole page with it; White frame puts a white border round it, like a print. Remove takes it off again.
 
@@ -960,6 +969,456 @@ function Set-WordsProperty([string]$Name, $Value) {
 }
 #endregion EDITOR
 
+#region WRITING
+# ---------------------------------------------------------------------------
+#  Write it for me: words (and colours) for the card, from Claude when there's
+#  an AI key, or from the built-in verses when there isn't (or Claude can't be
+#  reached). Nothing changes on the card until Use these is pressed.
+# ---------------------------------------------------------------------------
+$script:Tones = 'Warm', 'Funny', 'Loving', 'Short and simple'
+$script:SignOffs = @{ 'Warm' = 'With love from'; 'Funny' = 'Love from'; 'Loving' = 'All my love,'; 'Short and simple' = 'Best wishes from' }
+$script:Patterns = 'None', 'Balloons', 'Stars', 'Snowflakes', 'Hearts', 'Confetti'
+$script:AiUrl = if ($env:GREETING_CARD_AI_URL) { $env:GREETING_CARD_AI_URL } else { 'https://api.anthropic.com/v1/messages' }
+$script:AiKeyPage = 'https://console.anthropic.com/settings/keys'
+
+# Occasion|Tone|Front|Inside ("/" starts a new line). The greeting and the sign-off are added round the inside.
+$script:Verses = @'
+Birthday|Warm|Happy Birthday!|Wishing you a day as lovely as you are,/and a year full of good things to come.
+Birthday|Warm|Have a wonderful birthday|Hope today brings you lots of smiles,/good company and plenty of cake.
+Birthday|Funny|Happy Birthday!|Don't think of it as getting older./Think of it as levelling up./(With more cake.)
+Birthday|Funny|Another year wiser|Well, older at least./Have a brilliant birthday anyway!
+Birthday|Loving|To someone special|You make every day brighter./Today it's your turn to shine./Have the happiest birthday.
+Birthday|Loving|Happy Birthday|Sending all my love on your birthday,/and every hug I can fit in a card.
+Birthday|Short and simple|Happy Birthday|Have a fantastic day!
+Birthday|Short and simple|Happy Birthday!|Best wishes for a great day/and a happy year ahead.
+Christmas|Warm|Merry Christmas|Wishing you a warm and happy Christmas/and a peaceful New Year.
+Christmas|Warm|Season's Greetings|May your Christmas be full of good food,/good company and good cheer.
+Christmas|Funny|Merry Christmas!|Hope Santa brings you everything/on your list (the nice one).
+Christmas|Funny|Eat, drink and be merry|And then have a little lie down./Merry Christmas!
+Christmas|Loving|Merry Christmas|Thinking of you with love at Christmas/and wishing you every happiness/in the year ahead.
+Christmas|Loving|With love at Christmas|The best part of Christmas/is the people we share it with./Lots of love to you.
+Christmas|Short and simple|Merry Christmas|and a Happy New Year!
+Christmas|Short and simple|Season's Greetings|Best wishes for Christmas/and the New Year.
+Anniversary|Warm|Happy Anniversary|Congratulations on another year together./Here's to many more.
+Anniversary|Warm|Happy Anniversary|Wishing you both a lovely day/celebrating each other.
+Anniversary|Funny|Happy Anniversary!|Another year of putting up with each other./Truly inspiring.
+Anniversary|Funny|Still going strong|Congratulations on another year/of sharing the remote.
+Anniversary|Loving|Happy Anniversary|Every year with you is my favourite./Here's to all the years still to come.
+Anniversary|Loving|To us|Thank you for every day, every laugh/and every adventure./I love you.
+Anniversary|Short and simple|Happy Anniversary|Congratulations to you both!
+Anniversary|Short and simple|Happy Anniversary|Wishing you a wonderful day.
+Thank you|Warm|Thank You|Thank you so much for your kindness./It really meant a lot.
+Thank you|Warm|Thank You|Just a little note to say/how grateful I am for everything you did.
+Thank you|Funny|Thank You!|You're a star./A big, shiny, helpful star.
+Thank you|Funny|You're the best|Seriously, I owe you one./(Maybe two.)/Thank you!
+Thank you|Loving|Thank You|Your kindness and support/mean more than I can say./Thank you, from the heart.
+Thank you|Loving|With heartfelt thanks|I'm so lucky to have you./Thank you for everything.
+Thank you|Short and simple|Thank You|Thank you so much!
+Thank you|Short and simple|Many thanks|With grateful thanks.
+Get well soon|Warm|Get Well Soon|Thinking of you and sending/best wishes for a speedy recovery.
+Get well soon|Warm|Get Well Soon|Hoping each day finds you/a little stronger and brighter.
+Get well soon|Funny|Get Well Soon!|Doctor's orders: rest, tea/and plenty of biscuits./Feel better soon!
+Get well soon|Funny|Get well soon|Things just aren't the same without you./Hurry up and get better!
+Get well soon|Loving|Thinking of you|Sending you lots of love and hugs/and hoping you feel better very soon.
+Get well soon|Loving|Get Well Soon|Take good care of yourself./You're in my thoughts every day.
+Get well soon|Short and simple|Get Well Soon|Wishing you a speedy recovery.
+Get well soon|Short and simple|Get Well Soon|Feel better soon!
+New baby|Warm|Welcome, little one|Congratulations on your beautiful new arrival./Wishing you all every happiness.
+New baby|Warm|Congratulations|A new little person to love!/Wishing your family all the joy in the world.
+New baby|Funny|Congratulations!|Say goodbye to sleep/and hello to the best adventure yet!
+New baby|Funny|Welcome to the world|Tiny hands, tiny feet,/very big nappies./Congratulations!
+New baby|Loving|Welcome, little one|So much love for your little bundle of joy./Congratulations to you all.
+New baby|Loving|A new little star|May your little one be wrapped/in love every single day.
+New baby|Short and simple|Congratulations|on your new arrival!
+New baby|Short and simple|Welcome, baby!|Congratulations and best wishes.
+Wedding|Warm|On Your Wedding Day|Wishing you a lifetime of love,/laughter and happiness together.
+Wedding|Warm|Congratulations|May today be the start/of a wonderful life together.
+Wedding|Funny|Congratulations!|Here's to love, laughter/and happily ever after./(You're stuck with each other now.)
+Wedding|Funny|Just married|Congratulations on finding the one person/who laughs at your jokes!
+Wedding|Loving|On Your Wedding Day|May your love grow stronger/with every year you share.
+Wedding|Loving|Two hearts, one love|Wishing you every happiness/as you begin your life together.
+Wedding|Short and simple|Congratulations|on your wedding day!
+Wedding|Short and simple|Best wishes|for a long and happy marriage.
+Blank|Warm|Thinking of you|Just a little card to say/I'm thinking of you.
+Blank|Warm|Hello!|Hope you're well and that/life is treating you kindly.
+Blank|Funny|Just because|No reason. I just wanted to/send you something nice./You're welcome.
+Blank|Funny|Hello, you|This card is proof that/I do think of you sometimes!
+Blank|Loving|Thinking of you|Sending you love, hugs/and warm wishes today.
+Blank|Loving|For you|Just to say how much/you mean to me.
+Blank|Short and simple|Thinking of you|With best wishes.
+Blank|Short and simple|Hello|Hope all is well!
+'@ -split "`r?`n" | Where-Object { $_ } | ForEach-Object { $f = $_ -split '\|'; [pscustomobject]@{ Occasion = $f[0]; Tone = $f[1]; Front = $f[2]; Inside = $f[3] -replace '/', "`n" } }
+
+# Occasion = Bg1,Bg2,Pattern,PatternColour,WordsColour; three looks each.
+$script:Looks = @{
+    'Birthday'      = '#FFF1C4,#FFB3C7,Balloons,,#B3261E', '#EAF2FC,#BCD8F5,Confetti,,#3A5BD9', '#F3E8FF,#FFD6E8,Stars,#F2C14E,#8E3BD6'
+    'Christmas'     = '#1E5B3A,#0E3A24,Snowflakes,#FFFFFF,#F2C14E', '#B3261E,#7A1712,Stars,#F2C14E,#FFFFFF', '#EAF2FC,#BCD8F5,Snowflakes,#FFFFFF,#1E3A8A'
+    'Anniversary'   = '#FFE4EC,#E8A0B8,Hearts,#E83A5C,#B3261E', '#FFF8EE,#F3E1C2,Hearts,#D9A441,#7A5A1E', '#F3E8FF,#D9C2F0,Stars,#FFFFFF,#5B2A86'
+    'Thank you'     = '#EAF6EE,#BFE0CB,Confetti,,#1E5B3A', '#FFF6E5,#FFE8A3,Stars,#F2C14E,#8A4B08', '#EAF2FC,#D6E6FA,Hearts,#7FB8E8,#3A5BD9'
+    'Get well soon' = '#EAF2FC,#BCD8F5,Stars,#F2C14E,#3A5BD9', '#EAF6EE,#CDEBD7,Confetti,,#1E5B3A', '#FFF6E5,#FFE0B8,Stars,#E8833A,#B3541E'
+    'New baby'      = '#EAF4FF,#FDE8F1,Stars,#7FB8E8,#3A5BD9', '#FDE8F1,#FFD1E3,Hearts,#E8A0B8,#B0306A', '#EAF6EE,#FFF6E5,Stars,#F2C14E,#2E7D4F'
+    'Wedding'       = '#FFFFFF,#F3EDE3,Hearts,#D9C7A3,#5A4632', '#F7F4FF,#E6DDF7,Hearts,#BBA6E0,#4B3A7A', '#FFFFFF,#EAF2FC,Confetti,,#3A5BD9'
+    'Blank'         = '#FFFFFF,#F3EDE3,None,,#5A4632', '#EAF2FC,#BCD8F5,Stars,#FFFFFF,#3A5BD9', '#FFF6E5,#FFE8A3,Hearts,#E8833A,#8A4B08'
+}
+$script:Rnd = New-Object Random
+$script:LastWritten = ''
+
+function Get-AiKey {
+    if (-not $script:Settings.AiKey) { return '' }
+    try {
+        Add-Type -AssemblyName System.Security
+        return [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($script:Settings.AiKey), $null, 'CurrentUser'))
+    } catch { Write-AppLog "The AI key couldn't be unlocked (made on another PC or account?)"; return '' }
+}
+
+function Set-AiKey([string]$Key) {
+    <# Kept in settings.json, locked to this Windows account (DPAPI): never in a card, never in the app's folder. #>
+    if (-not $Key) { $script:Settings.AiKey = '' }
+    else {
+        Add-Type -AssemblyName System.Security
+        $script:Settings.AiKey = [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($Key.Trim()), $null, 'CurrentUser'))
+    }
+    Save-AppSetting
+}
+
+function Get-LibraryWriting([string]$Occasion, [string]$Tone) {
+    <# A verse and a look from the built-in ones, not the same verse twice running. #>
+    $pool = @($script:Verses | Where-Object { $_.Occasion -eq $Occasion -and $_.Tone -eq $Tone })
+    if (-not $pool.Count) { $pool = @($script:Verses | Where-Object { $_.Occasion -eq $Occasion }) }
+    if (-not $pool.Count) { $pool = @($script:Verses | Where-Object { $_.Occasion -eq 'Blank' }) }
+    $fresh = @($pool | Where-Object { "$($_.Front)|$($_.Inside)" -ne $script:LastWritten })
+    if ($fresh.Count) { $pool = $fresh }
+    $v = $pool[$script:Rnd.Next($pool.Count)]
+    $looks = $script:Looks[$Occasion]; if (-not $looks) { $looks = $script:Looks['Blank'] }
+    $l = $looks[$script:Rnd.Next($looks.Count)] -split ','
+    return [pscustomobject]@{ Front = $v.Front; Message = $v.Inside; Bg1 = $l[0]; Bg2 = $l[1]; Pattern = $l[2]; PatternColour = $l[3]; WordsColour = $l[4]; From = 'Built-in verses' }
+}
+
+function New-AiRequest([string]$Occasion, [string]$Tone, [string]$To, [string]$From, [string]$About) {
+    <# The message to Claude: what the card is for, and the answer wanted back as JSON. #>
+    $what = if ($Occasion -eq 'Blank') { "$($Tone.ToLowerInvariant()) card for no particular occasion (a thinking-of-you card)" } else { "$($Tone.ToLowerInvariant()) $($Occasion.ToLowerInvariant()) card" }
+    $system = @"
+You write the words for greeting cards, in British English. Reply with one JSON object only, no other text:
+{"front": "the words on the front, at most 6 words",
+ "message": "the message inside, 2 to 6 short lines separated by \n, without a greeting line (no 'Dear ...') and without a sign-off (no 'love from ...')",
+ "bg1": "#RRGGBB top of the front background", "bg2": "#RRGGBB bottom of the front background",
+ "pattern": "one of None, Balloons, Stars, Snowflakes, Hearts, Confetti",
+ "patternColour": "#RRGGBB, or an empty string for many colours",
+ "wordsColour": "#RRGGBB for the front words, easy to read on the background"}
+Keep it kind and suitable for anyone to read. Make it fit the person when you're told about them.
+"@
+    $user = "Write a $what."
+    if ($To) { $user += " It's for $To." }
+    if ($From) { $user += " It's from $From." }
+    if ($About) { $user += " About them: $About" }
+    if ($script:LastWritten) { $user += " Write something different from this one: $($script:LastWritten -replace "`n", ' / ')" }
+    $model = if ($script:Settings.AiModel) { $script:Settings.AiModel } else { 'claude-sonnet-5-5' }
+    $body = [ordered]@{ model = $model; max_tokens = 700; system = $system; messages = @(@{ role = 'user'; content = $user }) }
+    return (ConvertTo-Json $body -Depth 6 -Compress)
+}
+
+$script:AiCall = {
+    <# Runs on a background thread, so the window keeps working while Claude writes. #>
+    param([string]$Url, [string]$Key, [string]$Body)
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $r = [Net.HttpWebRequest]::Create($Url)
+        $r.Method = 'POST'; $r.ContentType = 'application/json'; $r.Timeout = 60000; $r.ReadWriteTimeout = 60000
+        $r.Headers.Add('x-api-key', $Key); $r.Headers.Add('anthropic-version', '2023-06-01')
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Body); $r.ContentLength = $bytes.Length
+        $s = $r.GetRequestStream(); $s.Write($bytes, 0, $bytes.Length); $s.Close()
+        $code = 200
+        try { $resp = $r.GetResponse() }
+        catch {
+            $ex = $_.Exception; while ($ex -and -not ($ex -is [Net.WebException])) { $ex = $ex.InnerException }
+            if (-not $ex -or -not $ex.Response) { return @{ Ok = $false; Error = $(if ($ex) { $ex.Message } else { $_.Exception.Message }) } }
+            $resp = $ex.Response; $code = [int]$resp.StatusCode
+        }
+        $sr = New-Object IO.StreamReader ($resp.GetResponseStream(), [Text.Encoding]::UTF8); $text = $sr.ReadToEnd(); $sr.Close(); $resp.Close()
+        return @{ Ok = ($code -eq 200); Code = $code; Text = $text }
+    } catch { return @{ Ok = $false; Error = $_.Exception.Message } }
+}
+
+function Read-AiAnswer($Result) {
+    <# Claude's answer as a writing object, checked; throws with a plain reason when it can't be used. #>
+    if (-not $Result.Ok) {
+        if ($Result.Code -eq 401) { throw 'the AI key wasn''t accepted: check it in AI key...' }
+        $why = $Result.Error
+        if (-not $why -and $Result.Text) { try { $why = ($Result.Text | ConvertFrom-Json).error.message } catch { $why = "error $($Result.Code)" } }
+        throw $(if ($why) { $why } else { "error $($Result.Code)" })
+    }
+    $j = $Result.Text | ConvertFrom-Json
+    $text = (@($j.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join ''
+    if ($text -notmatch '(?s)\{.*\}') { throw 'the answer had no card in it' }
+    $a = $Matches[0] | ConvertFrom-Json
+    $hex = { param($v, $d) if ("$v" -match '^#[0-9A-Fa-f]{6}$') { "$v".ToUpperInvariant() } else { $d } }
+    $front = ("$($a.front)").Trim(); $message = ("$($a.message)" -replace '\\n', "`n").Trim()
+    if (-not $front -and -not $message) { throw 'the answer was empty' }
+    $pattern = @($script:Patterns | Where-Object { $_ -eq "$($a.pattern)".Trim() })[0]; if (-not $pattern) { $pattern = 'None' }
+    return [pscustomobject]@{
+        Front = $front; Message = $message
+        Bg1 = & $hex $a.bg1 '#FFFFFF'; Bg2 = & $hex $a.bg2 '#FFFFFF'; Pattern = $pattern
+        PatternColour = $(if ("$($a.patternColour)".Trim()) { & $hex $a.patternColour '' } else { '' }); WordsColour = & $hex $a.wordsColour '#2B2B2B'
+        From = 'Claude'
+    }
+}
+
+function Get-InsideWords([string]$Message, [string]$To, [string]$From, [string]$Tone) {
+    $sign = $script:SignOffs[$Tone]; if (-not $sign) { $sign = 'With love from' }
+    $t = ''
+    if ($To) { $t = "Dear $To,`n`n" }
+    $t += $Message.Trim() + "`n`n$sign"
+    if ($From) { $t += "`n$From" }
+    return $t
+}
+
+function Set-CardWriting([string]$Front, [string]$Inside, $Look) {
+    <# Puts the words on the front and inside right (keeping where they are), and the look when given. #>
+    $card = $script:Card
+    $fp = $card.Pages.Front
+    $size = if ($Front.Length -gt 34) { 26 } elseif ($Front.Length -gt 20) { 32 } else { 40 }
+    $words = @($fp.Texts | Where-Object { $_ } | Sort-Object { [double]$_.Size } -Descending)
+    if ($words.Count) { $words[0].Text = $Front; $words[0].Size = $size; if ($Look) { $words[0].Colour = $Look.WordsColour } }
+    elseif ($Front) { $fp.Texts = @(@($fp.Texts | Where-Object { $_ }) + (New-Words $Front 10 118 128 $size $(if ($Look) { $Look.WordsColour } else { '#B3261E' }) 'Segoe Print' 'Center' $true)) }
+    $ip = $card.Pages.InsideRight
+    $lines = @($Inside -split "`n").Count
+    $isize = if ($lines -gt 11 -or $Inside.Length -gt 300) { 14 } elseif ($lines -gt 8 -or $Inside.Length -gt 200) { 16 } else { 18 }
+    $iw = @($ip.Texts | Where-Object { $_ })
+    if ($iw.Count) { $iw[0].Text = $Inside; $iw[0].Size = $isize; if ($lines -gt 8 -and [double]$iw[0].Y -gt 40) { $iw[0].Y = 40 } }
+    else { $ip.Texts = @(New-Words $Inside 14 $(if ($lines -gt 8) { 40 } else { 70 }) 120 $isize '#2B2B2B' 'Segoe Print' 'Center') }
+    if ($Look) {
+        $fp.Bg1 = $Look.Bg1; $fp.Bg2 = $Look.Bg2; $fp.Pattern = $Look.Pattern; $fp.PatternColour = $Look.PatternColour
+        $ev = $card.Pages.Envelope
+        $ev.Pattern = if ($Look.Pattern -eq 'None') { 'None' } else { "$($Look.Pattern) corner" }; $ev.PatternColour = $Look.PatternColour
+        foreach ($t in @($card.Pages.Back.Texts | Where-Object { $_ -and $_.Text -eq [string][char]0x2665 })) { $t.Colour = $Look.WordsColour }
+    }
+    Set-Dirty
+    Show-Card
+}
+
+$script:WriteXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        SizeToContent="Height" Width="640" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="14" Background="{Card}" Foreground="{Ink}">
+  <Window.Resources>
+STYLES
+  </Window.Resources>
+  <StackPanel Margin="22,16,22,16">
+    <TextBlock Text="Write it for me" FontSize="20" FontWeight="SemiBold"/>
+    <TextBlock x:Name="WrMode" Foreground="{Soft}" TextWrapping="Wrap" Margin="0,2,0,12" FontSize="12.5"/>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+      <TextBlock Text="Occasion" VerticalAlignment="Center" Foreground="{Soft}"/>
+      <StackPanel Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,0,0,8">
+        <ComboBox x:Name="WrOccasion" Width="170" Margin="0,0,16,0">
+          <ComboBoxItem Content="Birthday"/><ComboBoxItem Content="Christmas"/><ComboBoxItem Content="Anniversary"/><ComboBoxItem Content="Thank you"/>
+          <ComboBoxItem Content="Get well soon"/><ComboBoxItem Content="New baby"/><ComboBoxItem Content="Wedding"/><ComboBoxItem Content="Blank"/>
+        </ComboBox>
+        <TextBlock Text="Tone" VerticalAlignment="Center" Foreground="{Soft}" Margin="0,0,10,0"/>
+        <ComboBox x:Name="WrTone" Width="170" Margin="0"/>
+      </StackPanel>
+      <TextBlock Grid.Row="1" Text="For" VerticalAlignment="Center" Foreground="{Soft}"/>
+      <TextBox x:Name="WrTo" Grid.Row="1" Grid.Column="1" Height="34" Margin="0,0,0,8" ToolTip="Their name, for 'Dear ...' (leave empty for none)"/>
+      <Button x:Name="WrToClear" Grid.Row="1" Grid.Column="2" Content="Clear" Style="{StaticResource Small}" Margin="8,0,0,8"/>
+      <TextBlock Grid.Row="2" Text="From" VerticalAlignment="Center" Foreground="{Soft}"/>
+      <TextBox x:Name="WrFrom" Grid.Row="2" Grid.Column="1" Height="34" Margin="0,0,0,8" ToolTip="Who it's from, under the sign-off (remembered for next time)"/>
+      <Button x:Name="WrFromClear" Grid.Row="2" Grid.Column="2" Content="Clear" Style="{StaticResource Small}" Margin="8,0,0,8"/>
+      <TextBlock Grid.Row="3" Text="About them" VerticalAlignment="Top" Margin="0,7,0,0" Foreground="{Soft}"/>
+      <TextBox x:Name="WrAbout" Grid.Row="3" Grid.Column="1" Height="58" TextWrapping="Wrap" AcceptsReturn="True" VerticalContentAlignment="Top" Padding="8,5" Margin="0,0,0,4"
+               ToolTip="For example: my brother, 50 this year, loves fishing and bad jokes"/>
+      <Button x:Name="WrAboutClear" Grid.Row="3" Grid.Column="2" Content="Clear" Style="{StaticResource Small}" Margin="8,0,0,0" VerticalAlignment="Top"/>
+      <TextBlock x:Name="WrAboutHint" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Foreground="{Soft}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4"/>
+    </Grid>
+    <StackPanel Orientation="Horizontal" Margin="0,8,0,12">
+      <Button x:Name="WrWrite" Content="Write it" Style="{StaticResource Accent}" MinWidth="120"/>
+      <TextBlock x:Name="WrBusy" VerticalAlignment="Center" Foreground="{Soft}" Margin="6,0,0,0" TextWrapping="Wrap" MaxWidth="440"/>
+    </StackPanel>
+    <Border x:Name="WrResult" BorderBrush="{Line}" BorderThickness="1" CornerRadius="8" Padding="14,10" Visibility="Collapsed">
+      <StackPanel>
+        <TextBlock Text="Front" Foreground="{Soft}" FontSize="12"/>
+        <TextBox x:Name="WrFront" Height="34" Margin="0,2,0,8"/>
+        <TextBlock Text="Inside" Foreground="{Soft}" FontSize="12"/>
+        <TextBox x:Name="WrInside" Height="196" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Padding="8,6" Margin="0,2,0,8"
+                 VerticalScrollBarVisibility="Auto"/>
+        <DockPanel>
+          <Border x:Name="WrLook" Width="58" Height="34" CornerRadius="5" BorderBrush="{Line}" BorderThickness="1" Margin="0,0,10,0">
+            <TextBlock x:Name="WrLookWords" Text="Aa" FontWeight="Bold" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <CheckBox x:Name="WrUseLook" IsChecked="True" VerticalAlignment="Center">
+            <TextBlock x:Name="WrLookText" TextWrapping="Wrap"/>
+          </CheckBox>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+    <DockPanel Margin="0,16,0,0">
+      <Button x:Name="WrKey" Content="AI key..." Style="{StaticResource Small}" Margin="0" ToolTip="Add, change or remove your Claude (Anthropic) API key"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="WrUse" Content="Use these" Style="{StaticResource Accent}" MinWidth="100" IsEnabled="False"/>
+        <Button x:Name="WrCancel" Content="Cancel" MinWidth="84" Margin="0" IsCancel="True"/>
+      </StackPanel>
+    </DockPanel>
+  </StackPanel>
+</Window>
+'@.Replace('STYLES', $script:Styles)
+
+$script:KeyXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        SizeToContent="Height" Width="540" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="14" Background="{Card}" Foreground="{Ink}">
+  <Window.Resources>
+STYLES
+  </Window.Resources>
+  <StackPanel Margin="22,18,22,16">
+    <TextBlock TextWrapping="Wrap" LineHeight="21">With your own Claude API key, Write it for me asks Claude for words made for the person. Without one, it picks from the built-in verses.</TextBlock>
+    <TextBlock TextWrapping="Wrap" LineHeight="20" Foreground="{Soft}" FontSize="12.5" Margin="0,8,0,0">Press Get key, sign in to Anthropic's console (or make an account and add a little credit), create a key and paste it below. A card costs well under a penny. The key is kept on this PC only, locked to your Windows account, and never goes into a card.</TextBlock>
+    <DockPanel Margin="0,12,0,0">
+      <Button x:Name="KeyGet" DockPanel.Dock="Right" Content="Get key" Style="{StaticResource Small}" Margin="8,0,0,0"/>
+      <PasswordBox x:Name="KeyBox" Height="34" Padding="8,6" VerticalContentAlignment="Center"/>
+    </DockPanel>
+    <TextBlock x:Name="KeyState" Foreground="{Soft}" FontSize="12" Margin="0,6,0,0"/>
+    <DockPanel Margin="0,16,0,0">
+      <Button x:Name="KeyRemove" Content="Remove key" Style="{StaticResource Small}" Margin="0"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="KeySave" Content="Save" Style="{StaticResource Accent}" MinWidth="84" IsDefault="True"/>
+        <Button x:Name="KeyCancel" Content="Cancel" MinWidth="84" Margin="0" IsCancel="True"/>
+      </StackPanel>
+    </DockPanel>
+  </StackPanel>
+</Window>
+'@.Replace('STYLES', $script:Styles)
+
+function Show-AiKey([Windows.Window]$Owner = $script:Window) {
+    <# Add, change or remove the Claude API key. Returns $true when it changed. #>
+    $w = New-XamlWindow $script:KeyXaml $Owner
+    $w.Title = 'AI key'
+    $c = @{}; foreach ($n in 'KeyGet', 'KeyBox', 'KeyState', 'KeyRemove', 'KeySave', 'KeyCancel') { $c[$n] = $w.FindName($n) }
+    $has = [bool](Get-AiKey)
+    $c.KeyState.Text = if ($has) { 'A key is saved. Paste a new one to change it.' } else { 'No key saved yet.' }
+    $c.KeyRemove.IsEnabled = $has
+    $script:KeyChanged = $false
+    $c.KeyGet.Add_Click({ try { Start-Process $script:AiKeyPage } catch { Show-AppMessage "Couldn't open your browser. The keys page is $script:AiKeyPage" 'AI key' -Owner $w | Out-Null } })
+    $c.KeySave.Add_Click({
+        $k = $c.KeyBox.Password.Trim()
+        if (-not $k) { $c.KeyState.Text = 'Paste the key in the box first.'; return }
+        if ($k -notmatch '^sk-ant-') { $c.KeyState.Text = 'That doesn''t look like a Claude key: they start with sk-ant-'; return }
+        Set-AiKey $k; $script:KeyChanged = $true; $w.Close()
+    })
+    $c.KeyRemove.Add_Click({ Set-AiKey ''; $script:KeyChanged = $true; $w.Close() })
+    $c.KeyCancel.Add_Click({ $w.Close() })
+    $w.Add_ContentRendered({ $c.KeyBox.Focus() })
+    [void]$w.ShowDialog()
+    return $script:KeyChanged
+}
+
+function Show-WriteForMe {
+    <# The Write it for me window. Words and look only reach the card when Use these is pressed. #>
+    $w = New-XamlWindow $script:WriteXaml $script:Window
+    $w.Title = 'Write it for me'
+    $script:WriteWindow = $w
+    $c = @{}
+    foreach ($n in 'WrMode', 'WrOccasion', 'WrTone', 'WrTo', 'WrToClear', 'WrFrom', 'WrFromClear', 'WrAbout', 'WrAboutClear', 'WrAboutHint', 'WrWrite', 'WrBusy',
+                   'WrResult', 'WrFront', 'WrInside', 'WrLook', 'WrLookWords', 'WrUseLook', 'WrLookText', 'WrKey', 'WrUse', 'WrCancel') { $c[$n] = $w.FindName($n) }
+    $script:WR = $c
+    foreach ($t in $script:Tones) { [void]$c.WrTone.Items.Add($t) }
+    $c.WrTone.SelectedItem = if ($script:Tones -contains $script:Settings.WriteTone) { $script:Settings.WriteTone } else { 'Warm' }
+    $occ = @($c.WrOccasion.Items | Where-Object { $_.Content -eq $script:Card.Occasion })[0]
+    $c.WrOccasion.SelectedItem = if ($occ) { $occ } else { $c.WrOccasion.Items[0] }
+    $c.WrFrom.Text = $script:Settings.WriteFrom
+    $c.WrTo.Text = $script:WriteTo
+    $c.WrAbout.Text = $script:WriteAbout
+    $script:Written = $null; $script:LastWritten = ''
+    $setMode = {
+        $on = [bool](Get-AiKey)
+        $script:WR.WrMode.Text = if ($on) { 'Claude writes the words, using what you put below. Write it again for another one; nothing changes on your card until you press Use these.' }
+                               else { 'Picks from the built-in verses. Add a Claude AI key (AI key...) for words made for the person. Nothing changes on your card until you press Use these.' }
+        $script:WR.WrAboutHint.Text = if ($on) { 'Only sent to Claude to help it write. Not saved.' } else { 'Used when there''s an AI key.' }
+        $script:WR.WrAbout.IsEnabled = $on
+    }
+    & $setMode
+    $c.WrToClear.Add_Click({ $script:WR.WrTo.Clear(); $script:WR.WrTo.Focus() })
+    $c.WrFromClear.Add_Click({ $script:WR.WrFrom.Clear(); $script:WR.WrFrom.Focus() })
+    $c.WrAboutClear.Add_Click({ $script:WR.WrAbout.Clear(); $script:WR.WrAbout.Focus() })
+    $c.WrKey.Add_Click({ if (Show-AiKey $script:WriteWindow) { & $setMode } })
+    $c.WrWrite.Add_Click({ Invoke-Safely { Start-Writing } })
+    $c.WrUse.Add_Click({
+        $r = $script:Written; if (-not $r) { return }
+        $look = if ($script:WR.WrUseLook.IsChecked) { $r } else { $null }
+        $script:Card.Occasion = [string]$script:WR.WrOccasion.SelectedItem.Content
+        Invoke-Safely { Set-CardWriting $script:WR.WrFront.Text.Trim() ($script:WR.WrInside.Text.Trim() -replace "`r", '') $look }
+        Save-WriteMemo
+        $script:WriteWindow.Close()
+        Set-Status "The words are on the card$(if ($look) { ', with the new colours and pattern' }). Change anything you like, then save or print." 'Good'
+    })
+    $c.WrCancel.Add_Click({ $script:WriteWindow.Close() })
+    $w.Add_Closing({ Stop-Writing; Save-WriteMemo })
+    [void]$w.ShowDialog()
+    $script:WriteWindow = $null
+}
+
+function Save-WriteMemo {
+    $c = $script:WR; if (-not $c) { return }
+    $script:WriteTo = $c.WrTo.Text; $script:WriteAbout = $c.WrAbout.Text
+    if ($script:Settings.WriteFrom -ne $c.WrFrom.Text -or $script:Settings.WriteTone -ne [string]$c.WrTone.SelectedItem) {
+        $script:Settings.WriteFrom = $c.WrFrom.Text; $script:Settings.WriteTone = [string]$c.WrTone.SelectedItem; Save-AppSetting
+    }
+}
+
+function Show-Written($R, [string]$Note) {
+    $c = $script:WR
+    $tone = [string]$c.WrTone.SelectedItem
+    $script:Written = $R
+    $script:LastWritten = "$($R.Front)|$($R.Message)"
+    $c.WrFront.Text = $R.Front
+    $c.WrInside.Text = Get-InsideWords $R.Message $c.WrTo.Text.Trim() $c.WrFrom.Text.Trim() $tone
+    $c.WrLook.Background = New-Object Windows.Media.LinearGradientBrush (Get-Colour $R.Bg1 '#FFFFFF'), (Get-Colour $R.Bg2 '#FFFFFF'), 90.0
+    $c.WrLookWords.Foreground = New-Object Windows.Media.SolidColorBrush (Get-Colour $R.WordsColour '#2B2B2B')
+    $pat = if ($R.Pattern -eq 'None') { 'no pattern' } else { $R.Pattern.ToLowerInvariant() }
+    $c.WrLookText.Text = "Use these colours too, with $pat on the front"
+    $c.WrResult.Visibility = 'Visible'
+    $c.WrUse.IsEnabled = $true
+    $c.WrWrite.Content = 'Write another'
+    $c.WrBusy.Text = $Note
+}
+
+function Start-Writing {
+    $c = $script:WR
+    $occ = [string]$c.WrOccasion.SelectedItem.Content; $tone = [string]$c.WrTone.SelectedItem
+    $key = Get-AiKey
+    if (-not $key) { Show-Written (Get-LibraryWriting $occ $tone) 'From the built-in verses.'; return }
+    $body = New-AiRequest $occ $tone $c.WrTo.Text.Trim() $c.WrFrom.Text.Trim() $c.WrAbout.Text.Trim()
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($script:AiCall.ToString()).AddArgument($script:AiUrl).AddArgument($key).AddArgument($body)
+    $script:AiJob = @{ PS = $ps; Handle = $ps.BeginInvoke(); Occasion = $occ; Tone = $tone; Started = Get-Date }
+    $c.WrWrite.IsEnabled = $false; $c.WrUse.IsEnabled = $false
+    $c.WrBusy.Text = 'Claude is writing...'
+    $script:AiTimer = New-Object Windows.Threading.DispatcherTimer
+    $script:AiTimer.Interval = [TimeSpan]::FromMilliseconds(250)
+    $script:AiTimer.Add_Tick({
+        $j = $script:AiJob
+        if (-not $j) { $this.Stop(); return }
+        if (-not $j.Handle.IsCompleted) { $script:WR.WrBusy.Text = "Claude is writing... $([int]((Get-Date) - $j.Started).TotalSeconds) s"; return }
+        $this.Stop()
+        $res = $null
+        try { $res = @($j.PS.EndInvoke($j.Handle))[0] } catch { $res = @{ Ok = $false; Error = $_.Exception.Message } }
+        $j.PS.Dispose(); $script:AiJob = $null
+        $script:WR.WrWrite.IsEnabled = $true
+        try { Show-Written (Read-AiAnswer $res) 'Written by Claude. Change anything you like in the boxes.' }
+        catch {
+            $why = $_.Exception.Message
+            Write-AppLog "Write it for me: Claude couldn't write it: $why"
+            Show-Written (Get-LibraryWriting $j.Occasion $j.Tone) "Claude couldn't write it ($why), so this one is from the built-in verses."
+        }
+    })
+    $script:AiTimer.Start()
+}
+
+function Stop-Writing {
+    if ($script:AiTimer) { $script:AiTimer.Stop() }
+    if ($script:AiJob) { try { $script:AiJob.PS.Stop(); $script:AiJob.PS.Dispose() } catch { Write-Verbose 'stop' }; $script:AiJob = $null }
+}
+#endregion WRITING
+
 #region FILES
 function Confirm-Discard {
     if (-not $script:Dirty) { return $true }
@@ -1099,6 +1558,9 @@ STYLES
     <Border DockPanel.Dock="Top" Background="{Card}" BorderBrush="{Line}" BorderThickness="0,0,0,1" Padding="18,12">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="BtnWrite" Style="{StaticResource Small}" ToolTip="Words (and colours) written for you: by Claude with an AI key, or from the built-in verses">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Write it for me..."/></StackPanel>
+          </Button>
           <Button x:Name="BtnSavePicture" Content="Save picture..." Style="{StaticResource Small}" ToolTip="Save the front as a picture, for email or messages"/>
           <Button x:Name="BtnPrintOutside" Style="{StaticResource Accent}" ToolTip="Prints the back and the front side by side on A4">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Print outside"/></StackPanel>
@@ -1297,7 +1759,7 @@ try {
     $icon = Get-AssetImage 'Greeting-Card-Maker.ico'
     if ($icon) { $window.Icon = $icon }
     $ui = @{}
-    foreach ($n in 'ImgLogo', 'CmbOccasion', 'BtnNew', 'BtnOpen', 'BtnSave', 'BtnSaveAs', 'BtnSavePicture', 'BtnPrintOutside', 'BtnPrintInside', 'BtnPrintEnvelope', 'ChkTurn',
+    foreach ($n in 'ImgLogo', 'BtnWrite', 'CmbOccasion', 'BtnNew', 'BtnOpen', 'BtnSave', 'BtnSaveAs', 'BtnSavePicture', 'BtnPrintOutside', 'BtnPrintInside', 'BtnPrintEnvelope', 'ChkTurn',
                    'BtnLook', 'BtnHelp', 'BtnAbout', 'TxtStatus', 'TxtPageSize', 'LstPages', 'CardHost', 'BtnAddWords', 'BtnRemoveWords', 'LstWords', 'WordsPanel', 'TxtWords',
                    'CmbFont', 'CmbAlign', 'SldSize', 'TxtSizeValue', 'SldWidth', 'ChkBold', 'ChkItalic', 'TxtColourFor', 'CmbColourFor', 'Swatches', 'BtnMoreColours',
                    'BtnManyColours', 'ChkCorner', 'CmbPattern', 'BtnAddPicture', 'PicPanel', 'SldPicture', 'ChkFrame', 'BtnFill', 'BtnRemovePicture') { $ui[$n] = $window.FindName($n) }
@@ -1331,6 +1793,7 @@ try {
     $ui.BtnOpen.Add_Click({ Invoke-Safely { Open-Card } })
     $ui.BtnSave.Add_Click({ Invoke-Safely { [void](Save-Card) } })
     $ui.BtnSaveAs.Add_Click({ Invoke-Safely { [void](Save-Card -As) } })
+    $ui.BtnWrite.Add_Click({ Invoke-Safely { Show-WriteForMe } })
     $ui.BtnSavePicture.Add_Click({ Invoke-Safely { Save-Picture } })
     $ui.BtnPrintOutside.Add_Click({ Invoke-Safely { Invoke-Print 'Outside' } })
     $ui.BtnPrintInside.Add_Click({ Invoke-Safely { Invoke-Print 'Inside' } })
