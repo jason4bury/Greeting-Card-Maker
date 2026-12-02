@@ -749,9 +749,13 @@ function New-PageCanvas($Page, [string]$Name, [switch]$Editor) {
         $holder = New-Object Windows.Controls.Border
         $holder.Child = $img; $holder.ClipToBounds = $true
         if ($pic.Frame) { $holder.BorderBrush = [Windows.Media.Brushes]::White; $holder.BorderThickness = New-Object Windows.Thickness (3 * $script:MM); $holder.Background = [Windows.Media.Brushes]::White
-            $holder.Effect = New-Object Windows.Media.Effects.DropShadowEffect -Property @{ BlurRadius = 10; ShadowDepth = 2; Opacity = 0.35 } }
+            # A drawn shadow (a blur effect here gets scaled up with the preview and can freeze the window).
+            $shadow = New-Object Windows.Controls.Border; $shadow.Width = $img.Width + 6 * $script:MM; $shadow.Height = $img.Height + 6 * $script:MM
+            $shadow.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.Color]::FromArgb(0x30, 0, 0, 0))
+            [Windows.Controls.Canvas]::SetLeft($shadow, $pic.X * $script:MM + 0.8 * $script:MM); [Windows.Controls.Canvas]::SetTop($shadow, $pic.Y * $script:MM + 0.8 * $script:MM)
+            [void]$c.Children.Add($shadow) }
         [Windows.Controls.Canvas]::SetLeft($holder, $pic.X * $script:MM); [Windows.Controls.Canvas]::SetTop($holder, $pic.Y * $script:MM)
-        if ($Editor) { $holder.Tag = 'Picture'; $holder.Cursor = [Windows.Input.Cursors]::SizeAll; if ($script:Selected -eq 'Picture') { $holder.Effect = $null; $holder.BorderBrush = Get-Brush 'Accent'; $holder.BorderThickness = New-Object Windows.Thickness ([Math]::Max(2, $(if ($pic.Frame) { 3 * $script:MM } else { 2 }))) } }
+        if ($Editor) { $holder.Tag = 'Picture'; $holder.Cursor = [Windows.Input.Cursors]::SizeAll; if ($script:Selected -eq 'Picture') { $holder.BorderBrush = Get-Brush 'Accent'; $holder.BorderThickness = New-Object Windows.Thickness ([Math]::Max(2, $(if ($pic.Frame) { 3 * $script:MM } else { 2 }))) } }
         [void]$c.Children.Add($holder)
     }
     $i = 0
@@ -1155,10 +1159,14 @@ STYLES
         </DockPanel>
         <Border Style="{StaticResource Card}" Background="{Band}" Padding="18">
           <Viewbox Stretch="Uniform">
-            <Border BorderBrush="#33000000" BorderThickness="1" Background="White">
-              <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.3"/></Border.Effect>
-              <Border x:Name="CardHost"/>
-            </Border>
+            <!-- A drawn shadow: a blur effect inside the Viewbox gets scaled up with it and can freeze the window on big screens. -->
+            <Grid Margin="0,0,6,6">
+              <Border Background="#14000000" CornerRadius="3" Margin="6,6,-6,-6"/>
+              <Border Background="#10000000" CornerRadius="2" Margin="3,3,-3,-3"/>
+              <Border BorderBrush="#33000000" BorderThickness="1" Background="White">
+                <Border x:Name="CardHost"/>
+              </Border>
+            </Grid>
           </Viewbox>
         </Border>
       </DockPanel>
