@@ -1,0 +1,21 @@
+{
+  "AppName": "Greeting Card Maker",
+  "EntryScript": "src\\Greeting-Card-Maker.ps1",
+  "Icon": "assets\\Greeting-Card-Maker.ico",
+  "Side": "Home",
+  "Description": "PowerShell/WPF tool for making and printing greeting cards",
+  "RequireAdmin": false,
+  "Release": {
+    "Files": {
+      "Greeting-Card-Maker.ps1": "src\\Greeting-Card-Maker.ps1",
+      "New-GreetingCardMakerShortcut.ps1": "src\\New-GreetingCardMakerShortcut.ps1",
+      "Greeting Card Maker.cmd": "release\\Greeting Card Maker.cmd",
+      "assets\\Greeting-Card-Maker.ico": "assets\\Greeting-Card-Maker.ico",
+      "assets\\Greeting-Card-Maker.png": "assets\\Greeting-Card-Maker.png",
+      "README.md": "README.md",
+      "CHANGELOG.md": "CHANGELOG.md",
+      "LICENSE": "LICENSE"
+    },
+    "Shortcut": "New-GreetingCardMakerShortcut.ps1"
+  }
+}
