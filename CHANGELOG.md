@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.01] - 2026-12-07
+
+### Fixed
+- The taskbar and title bar icon is sharp and full size: Windows now gets every size of the icon, not just the small one.
+
 ## [1.00] - 2026-12-02
 First release.
 
