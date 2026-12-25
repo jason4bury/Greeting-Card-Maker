@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "Greeting Card Maker v<version>".
 $script:AppName     = 'Greeting Card Maker'
-$script:AppVersion  = '1.01'
+$script:AppVersion  = '1.02'
 $script:Description = 'PowerShell/WPF tool for making and printing greeting cards'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/Greeting-Card-Maker'
@@ -563,7 +563,7 @@ THE PAGES
 The tabs above the card are its pages: Front, Inside left, Inside right, Back and Envelope. Pick one to change it.
 
 COLOURS AND PATTERNS
-Pattern scatters balloons, stars, snowflakes, hearts or confetti across the page. For colours, choose what to colour (the top or bottom of the background, the pattern, or the words you've picked) and click a colour; More colours... has every colour.
+Pattern scatters balloons, stars, snowflakes, hearts or confetti across the page. Just a corner keeps the pattern smaller, in the top left corner. For colours, choose what to colour (the top or bottom of the background, the pattern, or the words you've picked) and click a colour; More colours... has every colour. Pattern in many colours puts the pattern back in lots of different colours.
 
 YOUR PICTURE
 Add picture... puts a photo on the page. Drag it to move it; Picture size makes it bigger or smaller; Fill the page covers the whole page with it; White frame puts a white border round it, like a print. Remove takes it off again.

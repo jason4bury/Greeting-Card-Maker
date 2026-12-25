@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.02] - 2026-12-25
+
+### Changed
+- **Help** now names every button: Just a corner and Pattern in many colours.
+
 ## [1.01] - 2026-12-07
 
 ### Fixed
