@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "Greeting Card Maker v<version>".
 $script:AppName     = 'Greeting Card Maker'
-$script:AppVersion  = '1.02'
+$script:AppVersion  = '1.03'
 $script:Description = 'PowerShell/WPF tool for making and printing greeting cards'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/Greeting-Card-Maker'
@@ -134,7 +134,7 @@ function Test-DarkLook {
         'Dark' { return $true }
         'System' {
             try { return ([int](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop).AppsUseLightTheme -eq 0) }
-            catch { return $false }
+            catch { return $false }  # no Windows look setting saved: use the light look
         }
         default { return $false }
     }
@@ -654,7 +654,7 @@ function New-Card([string]$Occasion) {
 function Get-PageSize([string]$Name) { if ($Name -eq 'Envelope') { return @($script:EnvW, $script:EnvH) } else { return @($script:PageW, $script:PageH) } }
 
 function Get-Colour([string]$Hex, [string]$Fallback = '#000000') {
-    try { return [Windows.Media.ColorConverter]::ConvertFromString($(if ($Hex) { $Hex } else { $Fallback })) } catch { return [Windows.Media.ColorConverter]::ConvertFromString($Fallback) }
+    try { return [Windows.Media.ColorConverter]::ConvertFromString($(if ($Hex) { $Hex } else { $Fallback })) } catch { return [Windows.Media.ColorConverter]::ConvertFromString($Fallback) }   # not a colour: use the fallback one
 }
 
 $script:ImageCache = @{}
