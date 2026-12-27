@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "Greeting Card Maker v<version>".
 $script:AppName     = 'Greeting Card Maker'
-$script:AppVersion  = '1.03'
+$script:AppVersion  = '1.04'
 $script:Description = 'PowerShell/WPF tool for making and printing greeting cards'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/Greeting-Card-Maker'
@@ -553,59 +553,119 @@ function Show-About {
 #  Help
 # ---------------------------------------------------------------------------
 $script:HelpText = @'
-WHAT IT DOES
+=== Getting started
+## What it does
 Greeting Card Maker makes a folded card (A5, printed on a sheet of A4 and folded in half) for a birthday, Christmas or any other day, with your own picture and words, and a matching envelope with the address on it. It's all ready to print on your own printer.
-
-STARTING A CARD
-Pick the occasion at the top and press New card: Birthday, Christmas, Anniversary, Thank you, Get well soon, New baby, Wedding, or Blank. Each starts with its own colours, pattern and words, which you can change. Open... and Save keep cards to come back to (in Documents\Greeting Cards); Save as... saves a copy under another name.
-
-THE PAGES
+## Starting a card
+Pick the occasion at the top and press New card: Birthday, Christmas, Anniversary, Thank you, Get well soon, New baby, Wedding, or Blank. Each starts with its own colours, pattern and words, which you can change.
+- Open... and Save keep cards to come back to (in Documents\Greeting Cards); Save as... saves a copy under another name.
+## The pages
 The tabs above the card are its pages: Front, Inside left, Inside right, Back and Envelope. Pick one to change it.
 
-COLOURS AND PATTERNS
-Pattern scatters balloons, stars, snowflakes, hearts or confetti across the page. Just a corner keeps the pattern smaller, in the top left corner. For colours, choose what to colour (the top or bottom of the background, the pattern, or the words you've picked) and click a colour; More colours... has every colour. Pattern in many colours puts the pattern back in lots of different colours.
+=== Making it yours
+## Colours and patterns
+- Pattern scatters balloons, stars, snowflakes, hearts or confetti across the page. Just a corner keeps the pattern smaller, in the top left corner.
+- For colours, choose what to colour (the top or bottom of the background, the pattern, or the words you've picked) and click a colour; More colours... has every colour.
+- Pattern in many colours puts the pattern back in lots of different colours.
+## Your picture
+- Add picture... puts a photo on the page. Drag it to move it.
+- Picture size makes it bigger or smaller; Fill the page covers the whole page with it; White frame puts a white border round it, like a print.
+- Remove takes it off again.
+## Words
+- Click words on the card to pick them, then change them in the box on the right: the words themselves, the font, the size, bold and italic, and left, centre or right.
+- Drag them on the card to move them.
+- Add words puts new words on the page; Remove takes the picked ones off.
 
-YOUR PICTURE
-Add picture... puts a photo on the page. Drag it to move it; Picture size makes it bigger or smaller; Fill the page covers the whole page with it; White frame puts a white border round it, like a print. Remove takes it off again.
-
-WORDS
-Click words on the card to pick them, then change them in the box on the right: the words themselves, the font, the size, bold and italic, and left, centre or right. Drag them on the card to move them. Add words puts new words on the page; Remove takes the picked ones off.
-
-PRINTING
+=== Printing
+## Printing the card
 A card is printed on both sides of one sheet of A4 (thin card, about 200 gsm, works best):
 1. Print outside prints the back and the front side by side.
 2. Put the sheet back in the printer to print on the other side, then press Print inside. Which way round it goes depends on the printer: try once on plain paper first. If the inside comes out upside down, tick Turn the inside round and print it again.
 3. Fold it in half along the middle, with the front on the outside.
-Print envelope prints the address side on a C5 envelope (the size for an A5 card): feed the envelope as your printer's manual shows. To make a PDF instead, choose Microsoft Print to PDF in the print box.
-Save picture... saves the front as a picture, for sending by email or message.
+## Envelope, PDF and picture
+- Print envelope prints the address side on a C5 envelope (the size for an A5 card): feed the envelope as your printer's manual shows.
+- To make a PDF instead, choose Microsoft Print to PDF in the print box.
+- Save picture... saves the front as a picture, for sending by email or message.
 
-LOOK
+=== More
+## Look
 The Look button switches between Light, Dark and the same as Windows, from the next start.
 '@
 
 function Show-Help {
+    <# Help, one page per topic (buttons along the top). -Topic opens a page, such as More. #>
+    param([string]$Topic = 'Getting started', $Owner = $script:Window)
     $x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="680" Height="640" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        FontFamily="Segoe UI" FontSize="13.5" Background="{Card}" Foreground="{Ink}">
+        Width="1100" Height="880" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="14.5" Background="{Card}" Foreground="{Ink}">
   <Window.Resources>
 STYLES
   </Window.Resources>
-  <DockPanel Margin="22,18,22,16">
+  <DockPanel Margin="24,18,24,16">
+    <WrapPanel x:Name="HelpTabs" DockPanel.Dock="Top" Margin="0,0,0,14"/>
     <Button x:Name="HelpClose" DockPanel.Dock="Bottom" Content="Close" HorizontalAlignment="Right" MinWidth="80" Margin="0,14,0,0" IsCancel="True" IsDefault="True"/>
-    <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock x:Name="HelpText" TextWrapping="Wrap" LineHeight="21" Margin="0,0,10,0"/></ScrollViewer>
+    <Border BorderBrush="{Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+      <ScrollViewer x:Name="HelpScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="HelpHost" Margin="0,0,14,0" MaxWidth="880" HorizontalAlignment="Left"/></ScrollViewer>
+    </Border>
   </DockPanel>
 </Window>
 '@.Replace('STYLES', $script:Styles)
-    $w = New-XamlWindow $x $script:Window
+    $w = New-XamlWindow $x $Owner
     $w.Title = "$script:AppName Help"
-    $tb = $w.FindName('HelpText')
+    $pages = [ordered]@{}
+    $name = ''
     foreach ($line in ($script:HelpText -split "`r?`n")) {
-        if ($tb.Inlines.Count) { $tb.Inlines.Add((New-Object Windows.Documents.LineBreak)) }
-        $run = New-Object Windows.Documents.Run $line
-        if ($line -cmatch '^[0-9. ]*[A-Z][A-Z ]+$') { $run.FontWeight = 'SemiBold'; $run.Foreground = Get-Brush 'Accent' }
-        $tb.Inlines.Add($run)
+        if ($line -match '^=== (.+)$') { $name = $Matches[1]; $pages[$name] = New-Object System.Collections.Generic.List[string]; continue }
+        if ($name) { $pages[$name].Add($line) }
     }
+    $state = @{ Window = $w; Pages = $pages; Host = $w.FindName('HelpHost'); Scroll = $w.FindName('HelpScroll'); Tabs = $w.FindName('HelpTabs'); Buttons = @{} }
+    $state.Show = {
+        param($st, [string]$Page)
+        $hostPanel = $st.Host
+        $hostPanel.Children.Clear()
+        foreach ($k in $st.Buttons.Keys) {
+            $b = $st.Buttons[$k]
+            if ($k -eq $Page) { $b.Style = $st.Window.FindResource('Accent') } else { $b.ClearValue([Windows.FrameworkElement]::StyleProperty) }
+        }
+        $title = New-Object Windows.Controls.TextBlock
+        $title.Text = $Page; $title.FontSize = 22; $title.FontWeight = 'SemiBold'; $title.Margin = '0,0,0,4'
+        [void]$hostPanel.Children.Add($title)
+        foreach ($line in $st.Pages[$Page]) {
+            if (-not $line.Trim()) { continue }
+            $tb = New-Object Windows.Controls.TextBlock
+            $tb.TextWrapping = 'Wrap'; $tb.LineHeight = 22
+            if ($line -match '^## (.+)$') {
+                $tb.Text = $Matches[1]; $tb.FontWeight = 'SemiBold'; $tb.FontSize = 16; $tb.Foreground = Get-Brush 'Accent'; $tb.Margin = '0,16,0,6'
+                [void]$hostPanel.Children.Add($tb); continue
+            }
+            $mark = ''
+            if ($line -match '^(\d+)\. (.+)$') { $mark = "$($Matches[1])."; $line = $Matches[2] }
+            elseif ($line -match '^- (.+)$') { $mark = [string][char]0x2022; $line = $Matches[1] }
+            if ($mark) {
+                $row = New-Object Windows.Controls.DockPanel
+                $row.Margin = '6,2,0,4'
+                $m = New-Object Windows.Controls.TextBlock
+                $m.Text = $mark; $m.Width = 26; $m.Foreground = Get-Brush 'Accent'; $m.FontWeight = 'SemiBold'; $m.LineHeight = 22
+                [Windows.Controls.DockPanel]::SetDock($m, 'Left')
+                $tb.Text = $line
+                [void]$row.Children.Add($m); [void]$row.Children.Add($tb)
+                [void]$hostPanel.Children.Add($row); continue
+            }
+            $tb.Text = $line; $tb.Margin = '0,0,0,6'
+            [void]$hostPanel.Children.Add($tb)
+        }
+        $st.Scroll.ScrollToTop()
+    }
+    foreach ($p in $pages.Keys) {
+        $b = New-Object Windows.Controls.Button
+        $b.Content = $p; $b.Margin = '0,0,8,8'; $b.MinWidth = 90; $b.Tag = @{ St = $state; Page = $p }
+        $b.Add_Click({ & $this.Tag.St.Show $this.Tag.St $this.Tag.Page })
+        $state.Buttons[$p] = $b
+        [void]$state.Tabs.Children.Add($b)
+    }
+    if (-not $pages.Contains($Topic)) { $Topic = @($pages.Keys)[0] }
+    & $state.Show $state $Topic
     $w.FindName('HelpClose').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
     [void]$w.ShowDialog()
 }
